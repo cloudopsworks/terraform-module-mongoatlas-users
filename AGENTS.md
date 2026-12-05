@@ -33,10 +33,7 @@ This document provides instructions for AI Agents working with the implementatio
 ## Implementation Repository Guidelines
 
 - **Use the `tronador` CLI**: All commands should be run from the root of the repository. The `Makefile` is deprecated for `repos/*`, `fmt`, `lint`, README, and Git-flow/version operations, including destructive purge (see [Tronador CLI Coverage](#tronador-cli-coverage)).
-- **Avoid modifying**: Avoid modifying the following: 
-  - Any files originating from the cloud provider boilerplate (e.g., `aws.tf`, `google.tf`, `azurerm.tf`, `variables-azurerm.tf`, `locals.tf`) in `.cloudopsworks/boilerplate/` (except `versions.tf`).
-  - Anything under `.cloudopsworks/boilerplate/`
-  - `locals-vars.tf`, `variables.tf`, `AGENTS.md`, `CLAUDE.md`, `.github/**`, `Makefile`, `.gitignore`, `gitversion.yaml`
+- **Do not modify template-governed paths**: Some paths belong to the template, and `tronador repos upgrade` overwrites them. Other paths are only partly governed. Before editing any file under `.github/`, `.cloudopsworks/`, or the root of the repository, look up its ownership class in [Template-Governed Paths](#template-governed-paths).
 - **Use variables-module.tf**:
   - Rename the word `module` in `variables-module.tf` with a proper subname depending on the purpose of this module.
   - The subname must be no more than 12 chars (e.g., `variables-vpc.tf`).
@@ -102,6 +99,105 @@ This document provides instructions for AI Agents working with the implementatio
   - Tune the job through the optional `tests` block in `.cloudopsworks/inputs.yaml`: `enabled`, `engine` (`tofu` default, or `terraform`), `version` (`latest` default), and `directory` (`tests` default).
 - **Repository Management**
   - Use process as described in the contributing guidelines: [GitHub Flow](https://cloudopsworks.co/resources/githubflow-way-of-work/)
+
+<a id="template-governed-paths"></a>
+### Template-Governed Paths
+
+This section applies to **implementation repositories** generated from this template. In
+`cloudopsworks/terraform-module-template` itself, every path is edited directly through
+the normal hotfix or feature flow.
+
+An implementation repository has two owners. The **template** owns the paths that
+`tronador repos upgrade` writes, and the **implementation** owns everything else. The
+upgrade command has no conflict detection: it applies the template, stages the result,
+and commits it unless you pass `--no-commit`. A local edit to a template-owned path is
+therefore silently replaced on the next upgrade.
+
+Every path falls into exactly one of the classes below. When a path is not listed, it
+belongs to the implementation.
+
+#### Class 1: Template-owned (read-only)
+
+Never edit, rename, or delete these paths in an implementation repository. If a change
+is needed, make it in `cloudopsworks/terraform-module-template` (or, for workflow logic,
+in `cloudopsworks/blueprints`) and pull it in with `tronador repos upgrade`.
+
+| Path | What `tronador repos upgrade` does |
+|------|------------------------------------|
+| `.github/workflows/**` | Replaces the folder with the template copy. Workflows the template does not have are **deleted**. |
+| `.cloudopsworks/boilerplate/**` | Replaces the folder with the template copy. Files the template does not have are **deleted**. |
+| `.cloudopsworks/hooks/**` (non-YAML files) | Replaces non-YAML files with the template copy, when the template has hooks. |
+| `.cloudopsworks/gitversion.yaml` | Overwrites the whole file. Local values are **not** merged, because this file defines the versioning policy. |
+| `.cloudopsworks/_VERSION` | Writes the template generation. See [Version File (`_VERSION`)](#version-file). |
+| `Makefile`, `AGENTS.md`, `CLAUDE.md` | Overwrites the file. |
+| `README-TEMPLATE.md`, `.helmignore`, `.dockerignore`, `.cloudopsworks/Makefile` | Overwrites the file whenever the template ships it. |
+| `.cloudopsworks/.terraform-module`, `.cloudopsworks/.provider` | Markers. The template ships `.terraform-module`, and `tronador project init` writes `.provider`. Upgrade does not rewrite them, but Tronador reads them to detect the template type and provider. Never hand-edit or delete them. |
+
+#### Class 2: Template-owned block inside an implementation file
+
+| Path | Ownership |
+|------|-----------|
+| `.gitignore` | The template owns the lines between `# BEGIN TRONADOR TEMPLATE MANAGED BLOCK` and `# END TRONADOR TEMPLATE MANAGED BLOCK`, and upgrade rewrites them. Add implementation entries **outside** that block. |
+
+#### Class 3: Template structure, implementation values
+
+Upgrade merges these YAML files: the template supplies the keys and comments, and the
+values already set in the repository are kept.
+
+| Path | What the implementation may do |
+|------|--------------------------------|
+| `.cloudopsworks/inputs.yaml` | Set values for keys the template defines (for example the `tests` block). |
+| `.cloudopsworks/auto-label.yml`, `.cloudopsworks/auto-assign.yml` | Set values for keys the template defines. |
+| Any other `*.yaml` / `*.yml` under `.cloudopsworks/` (including YAML under `.cloudopsworks/hooks/`), except `.cloudopsworks/boilerplate/**` and `gitversion.yaml` | Set values for keys the template defines. When the template ships a YAML file the repository does not have, upgrade adds it. |
+
+Do not add keys that the template does not define. Upgrade keeps them, but prints
+`WARNING preserving unmapped CloudOps configuration` for each one, and no template
+workflow is designed to use them.
+
+#### Class 4: Generated once by `tronador project init`
+
+`tronador project init <provider>` renders these root files from
+`.cloudopsworks/boilerplate/**`. Upgrade never touches root `*.tf` files, so these files
+do **not** follow later boilerplate changes on their own.
+
+| Path | Rule |
+|------|------|
+| `variables.tf`, `locals-vars.tf`, `locals.tf` | Read-only. |
+| Provider files, for example `aws.tf`, `google.tf`, `azurerm.tf`, `mongodb.tf`, `variables-azurerm.tf`, `variables-digitalocean.tf` | Read-only. |
+| `versions.tf` | Editable. Add providers here when the module needs them. |
+
+When an upgrade changes `.cloudopsworks/boilerplate/**`, compare the rendered templates
+with these root files and report any difference to the operator. Do not hand-edit the
+root files to match.
+
+#### Class 5: Copied once, then owned by the implementation
+
+Upgrade copies these files only when they are missing, and never overwrites an existing
+copy. The implementation may edit them.
+
+| Path |
+|------|
+| `.github/ISSUE_TEMPLATE/*` (files prefixed `98_` or `99_` are never copied; a `.disabled` suffix is removed on copy) |
+| `.github/PULL_REQUEST_TEMPLATE.md` |
+| `.github/dependabot.yml`, `.github/secret_scanning.yml`, `.github/codeql/codeql-config.yml` |
+
+#### Class 6: Implementation-owned
+
+Upgrade never touches these paths. They hold the module itself.
+
+| Path |
+|------|
+| `main.tf`, `outputs.tf`, `variables-<subname>.tf`, and any other module `*.tf` file |
+| `tests/**` |
+| `.boilerplate/**` (the Terragrunt scaffold: `inputs.yaml`, `terragrunt.hcl`, `boilerplate.yml`, `local-tags.json`) |
+| `README.yaml`, `README.md` |
+| `.github/CODEOWNERS`, `.cloudopsworks/README.md`, `LICENSE` |
+
+#### Reviewing an upgrade
+
+- Run `tronador repos upgrade --no-commit` and review `git diff --cached` before you commit.
+- Changes to Class 1 and Class 2 paths in that diff are intended. Do not revert or hand-merge them.
+- In an implementation repository, a Class 1 or Class 2 path that changes **outside** an upgrade is a policy violation. Restore it from `HEAD`.
 
 
 ## Versioning Management
@@ -253,10 +349,12 @@ Workflow upgrades and documentation-only fixes are patch-level changes and use t
    ```
 2. Apply changes (run the template upgrade, then update docs as needed):
    ```sh
-   tronador repos upgrade   # pulls latest template version
-   # edit .boilerplate/inputs.yaml, README.yaml, etc.
-   tronador readme build    # regenerate README.md last
+   tronador repos upgrade --no-commit   # pulls latest template version and stages it
+   git diff --cached                    # review against Template-Governed Paths
+   # edit implementation-owned files only: .boilerplate/inputs.yaml, README.yaml, etc.
+   tronador readme build                # regenerate README.md last
    ```
+   Keep every template-owned change the upgrade staged; see [Template-Governed Paths](#template-governed-paths).
 3. Commit using conventional commits with `+semver: patch`:
    ```sh
    git commit -m "docs: sync inputs.yaml and update docs +semver: patch"
