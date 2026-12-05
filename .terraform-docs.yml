@@ -1,0 +1,26 @@
+##
+# (c) 2021-2026
+#     Cloud Ops Works LLC - https://cloudops.works/
+#     Find us on:
+#       GitHub: https://github.com/cloudopsworks
+#       WebSite: https://cloudops.works
+#     Distributed Under Apache v2.0 License
+#
+
+# Report the module's declared constraints, not whichever providers happen
+# to be installed in the checkout that builds these docs.
+settings:
+  lockfile: false
+content: |-
+  <!--
+  ##
+  # (c) 2021-2026
+  #     Cloud Ops Works LLC - https://cloudops.works/
+  #     Find us on:
+  #       GitHub: https://github.com/cloudopsworks
+  #       WebSite: https://cloudops.works
+  #     Distributed Under Apache v2.0 License
+  {{ print "#" }}
+  -->
+
+  {{ .Content }}
