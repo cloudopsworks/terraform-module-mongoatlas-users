@@ -48,7 +48,16 @@ This document provides instructions for AI Agents working with the implementatio
   - The initialization process for each cloud will copy its boilerplate files to the root module.
   - If a `versions.tf` file exists (e.g., from `.cloudopsworks/boilerplate/aws`, `gcp`, `azurerm`, or any other supported provider), the module is already initialized and under development.
   - You can check the current provider in `.cloudopsworks/.provider`.
-  - You can modify `versions.tf` to include additional providers to help with the resolution of your task.
+  - `tronador project init <provider>` renders two version files, one per engine:
+
+    | File | Read by | Contains |
+    |------|---------|----------|
+    | `versions.tf` | Terraform (and OpenTofu only when `versions.tofu` is absent) | `terraform { required_version = ">= 1.7" ... required_providers { ... } }` |
+    | `versions.tofu` | OpenTofu 1.12 or later | `language { compatible_with { opentofu = ">= 1.12" } }` and `terraform { required_providers { ... } }` |
+
+    When both files exist, OpenTofu loads only `versions.tofu` and ignores all of `versions.tf`, and Terraform does not read `.tofu` files. Each file must therefore declare every provider on its own.
+  - You can modify `versions.tf` to include additional providers to help with the resolution of your task. Add every provider to the `required_providers` block of **both** `versions.tf` and `versions.tofu`, and keep the two blocks identical. Never remove the `required_providers` block from `versions.tofu`: OpenTofu would then fall back to default `hashicorp/<name>` sources with no version limits. Keep `required_version` in `versions.tf` only; OpenTofu uses the `language` block instead.
+  - Modules initialized from a template release before v1.7.5 have no `versions.tofu`, and `tronador repos upgrade` does not create it (see [Class 4](#template-governed-paths)). Report the missing file to the operator; do not create it unless the operator asks.
   - DigitalOcean scaffolds declare `digitalocean/digitalocean`, take an explicit `digitalocean_region` slug (for example, `nyc3`) for naming, and use the shared `org`, `spoke_def`, and tag inputs. `local.all_tags` is a map of metadata, not a list of DigitalOcean tag names; convert it only in implementations that need provider-specific tags. Configure credentials and the backend in the calling Terraform/OpenTofu or Terragrunt root, not in the reusable module.
   - For a **Terragrunt project** that consumes modules, use the [Terragrunt project template](https://github.com/cloudopsworks/terragrunt-project-template) and run `tronador project init` there. In a project-template release that supports DigitalOcean, select `digitalocean` as the target and `spaces` if the existing state bucket is in DigitalOcean Spaces. The module selector `tronador project init digitalocean` does not initialize project state.
   - `DEPLOY_GCP_CREDENTIALS` is the GitHub Actions secret for GCP deployment callers. Keep it in the calling workflow's secret configuration; it is not a module input and is not needed for module CI validation.
@@ -66,7 +75,7 @@ This document provides instructions for AI Agents working with the implementatio
   - Prefer to have a single settings variable for simplicity and maintainability.
   - Use descriptive variable names that reflect their purpose.
   - Avoid using magic numbers and constants directly in code.
-- **Mandatory Header**: Each .tf file must start with the following copyright header:
+- **Mandatory Header**: Each `.tf` and `.tofu` file must start with the following copyright header:
   ```hcl
   ##
   # (c) 2021-2026
@@ -76,6 +85,26 @@ This document provides instructions for AI Agents working with the implementatio
   #       WebSite: https://cloudops.works
   #     Distributed Under Apache v2.0 License
   #
+  ```
+- **Copyright header outside `.tf` and `.tofu` files**: For the files below, follow this table.
+  Do not add the header to a file just because nearby files carry it.
+
+  | Path | Copyright header |
+  |------|------------------|
+  | `.boilerplate/boilerplate.yml` | **Required.** The file must start with the mandatory header, written with `#` comments. |
+  | `.boilerplate/inputs.yaml`, `.boilerplate/terragrunt.hcl`, `.boilerplate/local-tags.json` | **Forbidden**, at the top of the file and anywhere else in it. `terragrunt scaffold` copies these files into every operator's deployment directory. |
+  | `.github/dependabot.yml`, `.github/secret_scanning.yml` | **Forbidden**, at the top of the file and anywhere else in it. Keep only the short comments that describe the file. |
+
+  Workflows under `.github/workflows/` do carry the header. That is not a reason to add it to
+  the files above. Validation: before committing, both checks must pass. Run them from the
+  module root:
+  ```sh
+  # 1. boilerplate.yml carries the header; this must print nothing
+  grep -qE 'Cloud Ops Works' .boilerplate/boilerplate.yml || echo ".boilerplate/boilerplate.yml: missing copyright header"
+  # 2. No forbidden file contains any part of the header; this must print nothing
+  grep -lE 'Cloud Ops Works|\(c\) 20[0-9]{2}|Distributed Under Apache' \
+    .boilerplate/inputs.yaml .boilerplate/terragrunt.hcl .boilerplate/local-tags.json \
+    .github/dependabot.yml .github/secret_scanning.yml 2>/dev/null
   ```
 - **Outputs**:
   - Place all module outputs in `outputs.tf` at the root of the module.
@@ -90,6 +119,7 @@ This document provides instructions for AI Agents working with the implementatio
   - Formatting: `tronador project format` (alias `tronador project fmt`)
   - Validation & Linting: `tronador project lint` (alias `tronador project validate`)
   - Both accept `--workdir <dir>`, `--json`, `--dry-run`, and `--engine tofu|terraform|auto`. Run `tronador project capabilities` to list what the detected implementation supports.
+  - The default `tofu` engine formats and checks `.tofu` files together with `.tf` files. The `terraform` engine skips `.tofu` files, so run the default engine before committing a change to `versions.tofu`.
 - **Module Tests**:
   - Put native test files (`*.tftest.hcl`, `*.tftest.json`, or OpenTofu-only `*.tofutest.hcl`) under `./tests` at the module root. Each `.tf` helper module inside `tests/` must carry the mandatory copyright header.
   - `.github/workflows/module-tests.yml` calls the `cloudopsworks/blueprints` `ci/terraform/test` action, which runs `init -backend=false -test-directory=tests` and then `test -test-directory=tests` every time a pull request is opened, updated, or reopened. It skips when the repository has no `versions.tf` (an uninitialized template) or no test files.
@@ -97,6 +127,7 @@ This document provides instructions for AI Agents working with the implementatio
   - Supply every required root variable (for example `org`) through `variables {}` blocks in the test file.
   - Run locally before pushing: `tofu init -backend=false -test-directory=tests && tofu test -test-directory=tests`.
   - Tune the job through the optional `tests` block in `.cloudopsworks/inputs.yaml`: `enabled`, `engine` (`tofu` default, or `terraform`), `version` (`latest` default), and `directory` (`tests` default).
+  - With the `tofu` engine and a `versions.tofu` file, `version` must be `latest` or `1.12` or later: older OpenTofu releases reject the `language` block.
 - **Repository Management**
   - Use process as described in the contributing guidelines: [GitHub Flow](https://cloudopsworks.co/resources/githubflow-way-of-work/)
 
@@ -157,18 +188,19 @@ workflow is designed to use them.
 #### Class 4: Generated once by `tronador project init`
 
 `tronador project init <provider>` renders these root files from
-`.cloudopsworks/boilerplate/**`. Upgrade never touches root `*.tf` files, so these files
+`.cloudopsworks/boilerplate/**`. Upgrade never touches root `*.tf` or `*.tofu` files, so these files
 do **not** follow later boilerplate changes on their own.
 
 | Path | Rule |
 |------|------|
 | `variables.tf`, `locals-vars.tf`, `locals.tf` | Read-only. |
 | Provider files, for example `aws.tf`, `google.tf`, `azurerm.tf`, `mongodb.tf`, `variables-azurerm.tf`, `variables-digitalocean.tf` | Read-only. |
-| `versions.tf` | Editable. Add providers here when the module needs them. |
+| `versions.tf`, `versions.tofu` | Editable. Add providers to both files when the module needs them, and keep their `required_providers` blocks identical. |
 
 When an upgrade changes `.cloudopsworks/boilerplate/**`, compare the rendered templates
 with these root files and report any difference to the operator. Do not hand-edit the
-root files to match.
+root files to match. A file the boilerplate renders but the repository lacks, such as
+`versions.tofu` in a module initialized before template v1.7.5, is one of those differences.
 
 #### Class 5: Copied once, then owned by the implementation
 

@@ -23,14 +23,8 @@ variable "digitalocean_region" {
 }
 {{ end }}
 {{ define "digitalocean_versions" }}
-terraform {
-  required_version = ">= 1.7"
-
-  required_providers {
     digitalocean = {
       source  = "digitalocean/digitalocean"
       version = ">= 2.109.0, < 3.0"
     }
-  }
-}
 {{ end }}
